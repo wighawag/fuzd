@@ -27,8 +27,8 @@ type ChainOptions = {
 	fromNode?: string;
 };
 
-/** a url with a scheme (`http://`, `ws://`, ...): a chain given by its rpc alone */
-const URL_WITH_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+/** an http(s) url: a chain given by its rpc alone (its identity is read with a JSON-RPC POST) */
+const URL_WITH_SCHEME = /^https?:\/\//i;
 
 /**
  * `<chainId>=<rpc>`, or `<rpc>` alone (the id read from the node), the rpc keeping its
@@ -48,7 +48,7 @@ function parseChain(value: string, previous: ChainOptions = {configured: {}}): C
 		return {...previous, fromNode: value};
 	}
 	throw new InvalidArgumentError(
-		`expected <chainId>=<rpc> or <rpc>, e.g. 31337=http://127.0.0.1:8555 or http://127.0.0.1:8555, got "${value}"`,
+		`expected <chainId>=<rpc> or an http(s) <rpc> alone, e.g. 31337=http://127.0.0.1:8555 or http://127.0.0.1:8555, got "${value}"`,
 	);
 }
 
@@ -102,7 +102,7 @@ async function main() {
 			'run fuzd-server as a node process. Every option falls back to its environment variable (in brackets), which `.env` files may set.',
 		)
 		.option('-p, --port <port>', 'port to listen on', '3000')
-		.option('-d, --db <url>', 'libsql database url, or :memory: (which runs the setup at start) [DB]')
+		.option('-d, --db <url>', 'libsql database url: :memory:, file:<path> (both set up at start) or a remote one [DB]')
 		.option(
 			'-c, --chain <chainId=rpc|rpc>',
 			'a chain to serve, repeatable: <chainId>=<rpc>, with an optional #finality=<blocks>&worstCaseBlockTime=<seconds>&protocol=<ethereum|starknet> suffix [CHAIN_<chainId>]; or, for one ethereum chain, <rpc> alone: its id is read from the node, which fuzd waits for at start and follows when it is replaced, forgetting what it held for the old chain [CHAIN_FROM_NODE]',
@@ -175,7 +175,7 @@ async function main() {
 	delete env.CHAIN_FROM_NODE;
 	if (chainFromNode !== undefined) {
 		if (!URL_WITH_SCHEME.test(chainFromNode)) {
-			program.error(`CHAIN_FROM_NODE expects an rpc url, got "${chainFromNode}"`);
+			program.error(`CHAIN_FROM_NODE expects an http(s) rpc url, got "${chainFromNode}"`);
 		}
 		if (/[#&]protocol=(?!ethereum(&|$))/.test(chainFromNode)) {
 			program.error(`a chain given by its rpc alone is an ethereum chain, got "${chainFromNode}"`);
@@ -273,6 +273,8 @@ async function main() {
 	// new one is served. A node that does not answer (restarting) changes nothing.
 	if (chainFromNode !== undefined) {
 		let unreachable = false;
+		// a switch that could not forget the old chain: serving nothing until a check completes it
+		let switching = false;
 		while (true) {
 			await sleep(FOLLOW_CHECK_INTERVAL_MS);
 			let identity: ChainIdentity;
@@ -289,25 +291,37 @@ async function main() {
 			}
 			unreachable = false;
 			const previous = followed!;
-			if (identity.chainId === previous.identity.chainId && identity.genesisHash === previous.identity.genesisHash) {
+			if (
+				!switching &&
+				identity.chainId === previous.identity.chainId &&
+				identity.genesisHash === previous.identity.genesisHash
+			) {
 				continue;
 			}
 			console.log(
 				`the node at ${chainFromNode} is now chain ${identity.chainId} (block 0 ${identity.genesisHash}), it was chain ${previous.identity.chainId} (block 0 ${previous.identity.genesisHash})`,
 			);
+			// new requests for the old id are refused from here on; one already past its chain lookup may
+			// still write a row for it after the forget below (a short window, accepted for a dev chain)
 			if (previous.key) {
 				delete env[previous.key];
 			}
 			await processing?.stop();
+			processing = undefined;
 			if (previous.key) {
 				console.log(`forgetting chain ${previous.identity.chainId}`);
 				try {
 					await executorStorage.forgetChain(previous.identity.chainId);
 					await schedulerStorage.forgetChain(previous.identity.chainId);
 				} catch (err) {
-					console.error(`could not forget chain ${previous.identity.chainId}: ${err}`);
+					// serving the new chain with the old one's nonces is what this avoids: serve nothing and
+					// process nothing until the next check forgets it
+					console.error(`could not forget chain ${previous.identity.chainId}, trying again: ${err}`);
+					switching = true;
+					continue;
 				}
 			}
+			switching = false;
 			follow(identity);
 			processing = startProcessing();
 		}

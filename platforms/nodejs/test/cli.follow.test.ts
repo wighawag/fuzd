@@ -23,8 +23,8 @@ let OTHER_ANVIL_PORT: number;
 const DEV_ID = '313370000000001';
 const OTHER_ID = '313370000000002';
 
-async function freePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
+async function freePort(exclude: number[] = []): Promise<number> {
+	const port = await new Promise<number>((resolve, reject) => {
 		const server = net.createServer();
 		server.unref();
 		server.on('error', reject);
@@ -33,6 +33,7 @@ async function freePort(): Promise<number> {
 			server.close(() => resolve(port));
 		});
 	});
+	return exclude.includes(port) ? freePort(exclude) : port;
 }
 
 function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -111,7 +112,7 @@ async function stopAnvil(port: number) {
 
 /** start fuzd; resolves once its port answers (it opens only once the followed node's id is known) */
 async function startFuzd(args: string[], env: Record<string, string> = {}, timeoutMs = 20000) {
-	const port = await freePort();
+	const port = await freePort([ANVIL_PORT, OTHER_ANVIL_PORT]);
 	let out = '';
 	const child = spawn(
 		'node',
@@ -161,6 +162,7 @@ beforeAll(async () => {
 	expect(found, 'these tests need anvil (foundry) on PATH').toBe(true);
 	const ports = process.env.FUZD_TEST_ANVIL_PORTS?.split(',').map(Number);
 	[ANVIL_PORT, OTHER_ANVIL_PORT] = ports?.length === 2 ? ports : [await freePort(), await freePort()];
+	if (OTHER_ANVIL_PORT === ANVIL_PORT) OTHER_ANVIL_PORT = await freePort([ANVIL_PORT]);
 });
 afterEach(async () => {
 	await stopChild(fuzd?.child);
@@ -210,9 +212,14 @@ describe('a chain given by its RPC URL alone', () => {
 	});
 
 	it('waits for a node that is not up yet, and opens its port once it knows the id', async () => {
+		let opened = false;
 		const starting = startFuzd(['--chain', `http://127.0.0.1:${ANVIL_PORT}`], {}, 30000);
+		starting.then(() => (opened = true)).catch(() => {});
 		await new Promise((r) => setTimeout(r, 2000));
 		expect(fuzd!.child.exitCode).toBe(null);
+		expect(opened).toBe(false);
+		await expect(fetch(`${fuzd!.base}/`, {headers: {connection: 'close'}})).rejects.toThrow();
+		expect(fuzd!.output()).toContain('waiting for the node');
 		await startAnvil(ANVIL_PORT, DEV_ID, 1000);
 		await starting;
 		expect(await serves(DEV_ID)).toBe(true);
@@ -232,7 +239,8 @@ describe('a chain given by its RPC URL alone', () => {
 		const dbFile = path.join(scratch, `follow-${Date.now()}.db`);
 		await startAnvil(ANVIL_PORT, DEV_ID, 1000);
 		// a file database nobody set up: fuzd sets it up at start
-		await startFuzd(['--chain', `http://127.0.0.1:${ANVIL_PORT}`, '--db', `file:${dbFile}`]);
+		// with its processing running, which the switch stops and starts again
+		await startFuzd(['--chain', `http://127.0.0.1:${ANVIL_PORT}`, '--db', `file:${dbFile}`, '--process-interval', '1']);
 		expect(await serves(DEV_ID)).toBe(true);
 
 		const db = createClient({url: `file:${dbFile}`});
@@ -259,6 +267,10 @@ describe('a chain given by its RPC URL alone', () => {
 			await waitFor('the old chain to be forgotten', async () => ((await broadcasters()) === 0 ? true : undefined));
 			expect(await serves(DEV_ID)).toBe(true);
 			expect(fuzd!.output()).toContain('forgetting');
+			// the processing was stopped for the switch and runs on after it, without errors
+			await new Promise((r) => setTimeout(r, 2500));
+			expect(fuzd!.output()).not.toMatch(/failed|could not forget/);
+			expect(fuzd!.child.exitCode).toBe(null);
 		} finally {
 			db.close();
 		}
@@ -269,6 +281,7 @@ describe('a chain given by its RPC URL alone', () => {
 			startFuzd(['--chain', `http://127.0.0.1:${ANVIL_PORT}`, '--chain', `http://127.0.0.1:${OTHER_ANVIL_PORT}`]),
 		).rejects.toThrow(/exited/);
 		await expect(startFuzd([], {CHAIN_FROM_NODE: '127.0.0.1:8545'})).rejects.toThrow(/exited/);
+		await expect(startFuzd(['--chain', `ws://127.0.0.1:${ANVIL_PORT}`])).rejects.toThrow(/exited/);
 		await expect(startFuzd(['--chain', `http://127.0.0.1:${ANVIL_PORT}#finality=1&protocol=starknet`])).rejects.toThrow(
 			/exited/,
 		);
