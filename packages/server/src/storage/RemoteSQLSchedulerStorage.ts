@@ -403,6 +403,18 @@ export class RemoteSQLSchedulerStorage<TransactionDataType> implements Scheduler
 		await this.db.batch([deleteScheduledExecutions, deleteArchivedScheduledExecutions]);
 	}
 
+	/**
+	 * Delete every scheduled and archived execution of one chain id: for a chain replaced under fuzd (a
+	 * dev node restarted), whose executions can no longer happen. Other chains are untouched.
+	 */
+	async forgetChain(chainId: IntegerString): Promise<void> {
+		await this.db.batch(
+			['ScheduledExecutions', 'ArchivedScheduledExecutions'].map((table) =>
+				this.db.prepare(`DELETE FROM ${table} WHERE chainId = ?1;`).bind(chainId),
+			),
+		);
+	}
+
 	async setup(): Promise<void> {
 		const statements = sqlToStatements(setupTables);
 		await this.db.batch(statements.map((v) => this.db.prepare(v)));

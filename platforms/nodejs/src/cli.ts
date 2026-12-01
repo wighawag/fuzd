@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import 'named-logs-context';
-import {createServer, createProcessingLoop} from '@fuzd/server';
+import {createServer, createProcessingLoop, RemoteSQLExecutorStorage, RemoteSQLSchedulerStorage} from '@fuzd/server';
 import {serve} from '@hono/node-server';
 import {RemoteLibSQL} from 'remote-sql-libsql';
 import {createClient} from '@libsql/client';
@@ -20,16 +20,68 @@ type Env = Record<string, string | undefined> & {
 	DB: string;
 };
 
-/** `<chainId>=<rpc>`, the rpc keeping its `#finality=..&worstCaseBlockTime=..&protocol=..` suffix. */
-function parseChain(value: string, previous: Record<string, string> = {}): Record<string, string> {
-	const separator = value.indexOf('=');
-	const chainId = separator > 0 ? value.slice(0, separator) : '';
-	const rpc = separator > 0 ? value.slice(separator + 1) : '';
-	if (!/^[0-9]+$/.test(chainId) || !rpc) {
-		throw new InvalidArgumentError(`expected <chainId>=<rpc>, e.g. 31337=http://127.0.0.1:8555, got "${value}"`);
+type ChainOptions = {
+	/** `<chainId>=<rpc>` entries, by id */
+	configured: Record<string, string>;
+	/** the one chain given by its rpc alone, whose id is read from the node */
+	fromNode?: string;
+};
+
+/** a url with a scheme (`http://`, `ws://`, ...): a chain given by its rpc alone */
+const URL_WITH_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+/**
+ * `<chainId>=<rpc>`, or `<rpc>` alone (the id read from the node), the rpc keeping its
+ * `#finality=..&worstCaseBlockTime=..&protocol=..` suffix.
+ */
+function parseChain(value: string, previous: ChainOptions = {configured: {}}): ChainOptions {
+	const explicit = /^([0-9]+)=(.+)$/s.exec(value);
+	if (explicit) {
+		return {...previous, configured: {...previous.configured, [explicit[1]]: explicit[2]}};
 	}
-	return {...previous, [chainId]: rpc};
+	if (URL_WITH_SCHEME.test(value)) {
+		if (previous.fromNode !== undefined) {
+			throw new InvalidArgumentError(
+				`only one chain may be given by its rpc alone, got "${previous.fromNode}" and "${value}"`,
+			);
+		}
+		return {...previous, fromNode: value};
+	}
+	throw new InvalidArgumentError(
+		`expected <chainId>=<rpc> or <rpc>, e.g. 31337=http://127.0.0.1:8555 or http://127.0.0.1:8555, got "${value}"`,
+	);
 }
+
+/** A chain identity: its id and block 0's hash. A dev node restarted fresh on the same id has a new one. */
+type ChainIdentity = {chainId: string; genesisHash: string};
+
+async function readChainIdentity(rpc: string): Promise<ChainIdentity> {
+	const url = rpc.split('#')[0];
+	const call = async (method: string, params: unknown[]) => {
+		const response = await fetch(url, {
+			method: 'POST',
+			headers: {'content-type': 'application/json'},
+			body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
+			signal: AbortSignal.timeout(5000),
+		});
+		const json = (await response.json()) as {result?: any; error?: {message?: string}};
+		if (json.error || json.result === undefined || json.result === null) {
+			throw new Error(`${method} failed: ${json.error?.message || 'no result'}`);
+		}
+		return json.result;
+	};
+	const chainId = BigInt(await call('eth_chainId', [])).toString();
+	const genesis = await call('eth_getBlockByNumber', ['0x0', false]);
+	if (typeof genesis.hash !== 'string') {
+		throw new Error(`block 0 has no hash`);
+	}
+	return {chainId, genesisHash: genesis.hash.toLowerCase()};
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** how often a chain given by its rpc alone is checked for a replaced node */
+const FOLLOW_CHECK_INTERVAL_MS = 2000;
 
 function parseBoolean(value: string): 'true' | 'false' {
 	if (value !== 'true' && value !== 'false') {
@@ -45,15 +97,15 @@ async function main() {
 	program
 		.name('fuzd')
 		.version(pkg.version)
-		.usage(`[--port 3000] [--db :memory:] --chain <chainId>=<rpc> [--chain ...] --mnemonic <mnemonic>`)
+		.usage(`[--port 3000] [--db :memory:] --chain <chainId>=<rpc>|<rpc> [--chain ...] --mnemonic <mnemonic>`)
 		.description(
 			'run fuzd-server as a node process. Every option falls back to its environment variable (in brackets), which `.env` files may set.',
 		)
 		.option('-p, --port <port>', 'port to listen on', '3000')
 		.option('-d, --db <url>', 'libsql database url, or :memory: (which runs the setup at start) [DB]')
 		.option(
-			'-c, --chain <chainId=rpc>',
-			'a chain to serve, repeatable: <chainId>=<rpc>, with an optional #finality=<blocks>&worstCaseBlockTime=<seconds>&protocol=<ethereum|starknet> suffix [CHAIN_<chainId>]',
+			'-c, --chain <chainId=rpc|rpc>',
+			'a chain to serve, repeatable: <chainId>=<rpc>, with an optional #finality=<blocks>&worstCaseBlockTime=<seconds>&protocol=<ethereum|starknet> suffix [CHAIN_<chainId>]; or, for one ethereum chain, <rpc> alone: its id is read from the node, which fuzd waits for at start and follows when it is replaced, forgetting what it held for the old chain [CHAIN_FROM_NODE]',
 			parseChain,
 		)
 		.option('-m, --mnemonic <mnemonic>', 'mnemonic the remote accounts are derived from [HD_MNEMONIC]')
@@ -83,7 +135,7 @@ async function main() {
 	type Options = {
 		port: string;
 		db?: string;
-		chain?: Record<string, string>;
+		chain?: ChainOptions;
 		mnemonic?: string;
 		adminToken?: string;
 		timeLockDecryption?: 'true' | 'false';
@@ -109,7 +161,7 @@ async function main() {
 		CONTRACT_TIMESTAMP: options.contractTimestamp,
 		DEV: options.dev ? 'true' : undefined,
 	};
-	for (const [chainId, rpc] of Object.entries(options.chain || {})) {
+	for (const [chainId, rpc] of Object.entries(options.chain?.configured || {})) {
 		fromFlags[`CHAIN_${chainId}`] = rpc;
 	}
 	const env: Env = {DB: ':memory:', ...process.env};
@@ -118,46 +170,90 @@ async function main() {
 			env[key] = value;
 		}
 	}
+	// not a CHAIN_<chainId> entry: the server would read it as a chain named FROM_NODE
+	const chainFromNode = options.chain?.fromNode ?? (env.CHAIN_FROM_NODE || undefined);
+	delete env.CHAIN_FROM_NODE;
+	if (chainFromNode !== undefined) {
+		if (!URL_WITH_SCHEME.test(chainFromNode)) {
+			program.error(`CHAIN_FROM_NODE expects an rpc url, got "${chainFromNode}"`);
+		}
+		if (/[#&]protocol=(?!ethereum(&|$))/.test(chainFromNode)) {
+			program.error(`a chain given by its rpc alone is an ethereum chain, got "${chainFromNode}"`);
+		}
+	}
+	// the chains configured with their id: one of them wins over the node's id if they are the same
+	const configuredChainKeys = new Set(Object.keys(env).filter((v) => v.startsWith('CHAIN_')));
 
 	const dbURL = env.DB;
 	const client = createClient({
 		url: dbURL,
 	});
 	const remoteSQL = new RemoteLibSQL(client);
+	const executorStorage = new RemoteSQLExecutorStorage(remoteSQL);
+	const schedulerStorage = new RemoteSQLSchedulerStorage(remoteSQL);
 
 	const app = createServer<Env>({
 		getDB: (c) => remoteSQL,
 		getEnv: (c) => env,
 	});
 
-	if (dbURL === ':memory:') {
-		if (!env.TOKEN_ADMIN) {
-			// the setup goes through the admin route; with no token given, nobody else can use it
-			env.TOKEN_ADMIN = crypto.randomUUID();
-		}
+	// a local database (in memory, or a file) is set up at start; the setup is idempotent. A remote one
+	// is set up through /admin/setup by its operator
+	if (dbURL === ':memory:' || dbURL.startsWith('file:')) {
 		console.log(`executing setup...`);
-		const response = await app.fetch(
-			new Request('http://localhost/admin/setup', {
-				headers: {
-					Authorization: `Basic ${btoa(`admin:${env.TOKEN_ADMIN}`)}`,
-				},
-			}),
-		);
-		if (!response.ok) {
-			console.error(`setup failed (${response.status}): ${await response.text()}`);
+		try {
+			await executorStorage.setup();
+			await schedulerStorage.setup();
+		} catch (err) {
+			console.error(`setup failed: ${err}`);
 			process.exit(1);
+		}
+	}
+
+	// the chain given by its rpc alone: served under the id its node reports, once the node answers
+	let followed: {identity: ChainIdentity; key?: string} | undefined;
+	function follow(identity: ChainIdentity) {
+		const key = `CHAIN_${identity.chainId}`;
+		if (configuredChainKeys.has(key)) {
+			console.log(
+				`chain ${identity.chainId} is configured explicitly: serving that configuration, not the node at ${chainFromNode}`,
+			);
+			followed = {identity};
+		} else {
+			env[key] = chainFromNode;
+			followed = {identity, key};
+			console.log(
+				`following the node at ${chainFromNode}: chain ${identity.chainId} (block 0 ${identity.genesisHash})`,
+			);
+		}
+	}
+	if (chainFromNode !== undefined) {
+		let waitingSince: number | undefined;
+		while (!followed) {
+			try {
+				follow(await readChainIdentity(chainFromNode));
+			} catch (err) {
+				const now = Date.now();
+				if (waitingSince === undefined || now - waitingSince >= 10000) {
+					console.log(`waiting for the node at ${chainFromNode} (${err})...`);
+					waitingSince = now;
+				}
+				await sleep(1000);
+			}
 		}
 	}
 
 	// each action runs again only once its previous run is over, at once while its runs stop on their
 	// budget (a burst is due), else every --process-interval. Several processes on one database are
 	// safe: each run claims what it processes (docs/adr/0004-claim-due-items-with-a-lease.md)
-	if (processInterval > 0) {
-		createProcessingLoop(app, {
-			intervalMs: processInterval * 1000,
-			onError: (action, err) => console.error(`${action} failed: ${err}`),
-		});
-	}
+	const startProcessing = () =>
+		processInterval > 0
+			? createProcessingLoop(app, {
+					intervalMs: processInterval * 1000,
+					onError: (action, err) => console.error(`${action} failed: ${err}`),
+				})
+			: undefined;
+	let processing = startProcessing();
 
 	serve({
 		fetch: app.fetch,
@@ -170,5 +266,51 @@ async function main() {
 	console.log(
 		`Server is running on http://localhost:${port} (db: ${dbURL}, chains: ${chains.length ? chains.join(', ') : 'none'})`,
 	);
+
+	// the node behind the rpc may be replaced while fuzd runs (a dev node restarted: a new id, or the
+	// same id with a new genesis). What fuzd holds for the old chain would then be wrong (its broadcaster
+	// nonces are ahead of the new chain's), so the processing stops, the old chain is forgotten, and the
+	// new one is served. A node that does not answer (restarting) changes nothing.
+	if (chainFromNode !== undefined) {
+		let unreachable = false;
+		while (true) {
+			await sleep(FOLLOW_CHECK_INTERVAL_MS);
+			let identity: ChainIdentity;
+			try {
+				identity = await readChainIdentity(chainFromNode);
+			} catch (err) {
+				if (!unreachable) {
+					console.log(
+						`the node at ${chainFromNode} does not answer (${err}), still serving chain ${followed!.identity.chainId}`,
+					);
+					unreachable = true;
+				}
+				continue;
+			}
+			unreachable = false;
+			const previous = followed!;
+			if (identity.chainId === previous.identity.chainId && identity.genesisHash === previous.identity.genesisHash) {
+				continue;
+			}
+			console.log(
+				`the node at ${chainFromNode} is now chain ${identity.chainId} (block 0 ${identity.genesisHash}), it was chain ${previous.identity.chainId} (block 0 ${previous.identity.genesisHash})`,
+			);
+			if (previous.key) {
+				delete env[previous.key];
+			}
+			await processing?.stop();
+			if (previous.key) {
+				console.log(`forgetting chain ${previous.identity.chainId}`);
+				try {
+					await executorStorage.forgetChain(previous.identity.chainId);
+					await schedulerStorage.forgetChain(previous.identity.chainId);
+				} catch (err) {
+					console.error(`could not forget chain ${previous.identity.chainId}: ${err}`);
+				}
+			}
+			follow(identity);
+			processing = startProcessing();
+		}
+	}
 }
 main();

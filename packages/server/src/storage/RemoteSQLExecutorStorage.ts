@@ -559,6 +559,19 @@ export class RemoteSQLExecutorStorage<TransactionDataType> implements ExecutorSt
 		await this.db.batch([deleteBroadcasters, delteBroadcastedExecutions]);
 	}
 
+	/**
+	 * Delete everything held for one chain id: its broadcast executions, its broadcasters (their nonces
+	 * and debts) and its gas configuration. For a chain replaced under fuzd (a dev node restarted), whose
+	 * rows would otherwise make fuzd sign with nonces from the old chain. Other chains are untouched.
+	 */
+	async forgetChain(chainId: IntegerString): Promise<void> {
+		await this.db.batch(
+			['BroadcastedExecutions', 'Broadcasters', 'ChainConfigurations'].map((table) =>
+				this.db.prepare(`DELETE FROM ${table} WHERE chainId = ?1;`).bind(chainId),
+			),
+		);
+	}
+
 	async setup(): Promise<void> {
 		const statements = sqlToStatements(setupTables);
 		await this.db.batch(statements.map((v) => this.db.prepare(v)));
