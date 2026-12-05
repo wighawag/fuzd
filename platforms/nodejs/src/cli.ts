@@ -12,7 +12,13 @@ import {loadCliEnv} from './env.js';
 const __dirname = import.meta.dirname;
 
 // the env (and `.env` files) still configure everything; a flag overrides its variable
-loadCliEnv();
+try {
+	loadCliEnv();
+} catch (err) {
+	// an env file ldenv refuses: its message names the file and the line
+	console.error(`fuzd: ${(err as Error).message}`);
+	process.exit(1);
+}
 
 type Env = Record<string, string | undefined> & {
 	DB: string;

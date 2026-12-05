@@ -9,3 +9,7 @@ allowBuilds:
   esbuild: false
   sharp: false
   workerd: false
+# the author's own packages, taken the day they are published
+minimumReleaseAgeExclude:
+  - ldenv
+  - '@ldenv/*'

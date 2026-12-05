@@ -5,7 +5,13 @@ import {parseEther} from 'viem';
 import {Command} from 'commander';
 import fs from 'node:fs';
 import {String0x} from '@fuzd/common';
-loadCliEnv();
+try {
+	loadCliEnv();
+} catch (err) {
+	// an env file ldenv refuses: its message names the file and the line
+	console.error(`fuzd-client: ${(err as Error).message}`);
+	process.exit(1);
+}
 
 // The package.json sits two levels above the built dist/esm/cli.js and one above src/cli.ts (run with tsx).
 // Read it from disk: a JSON import needs `with {type: 'json'}` on Node 22+ and would resolve to dist/package.json.

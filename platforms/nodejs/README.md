@@ -16,7 +16,7 @@ npx fuzd --port 34002 --chain "http://127.0.0.1:8545#finality=1&worstCaseBlockTi
 
 ## Options
 
-Every option falls back to an environment variable, which the process env or a `.env` / `.env.local` file in the working directory may set (then `.env.default` shipped with the package). A flag overrides its variable.
+Every option falls back to an environment variable, which the process env or a `.env` / `.env.local` file in the working directory may set (then `.env.default` shipped with the package). The files are read with [ldenv](https://github.com/wighawag/ldenv) 0.10: `.env` may name more files in `LDENV_EXTRA_FILES` (a ports file, say) whose values its `${VAR}` references see, and `MODE` adds `.env.<mode>` and `.env.<mode>.local`. A value the process env already has wins over every file. A flag overrides its variable.
 
 | flag                                   | env                    | default                                           |                                                                                                                                                                                  |
 | -------------------------------------- | ---------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

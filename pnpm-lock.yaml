@@ -133,8 +133,8 @@ importers:
         specifier: ^12.1.0
         version: 12.1.0
       ldenv:
-        specifier: ^0.3.12
-        version: 0.3.12
+        specifier: ^0.10.1
+        version: 0.10.1
       named-logs:
         specifier: ^0.3.2
         version: 0.3.2
@@ -402,7 +402,7 @@ importers:
     devDependencies:
       '@cloudflare/vitest-pool-workers':
         specifier: ^0.12.21
-        version: 0.12.21(@cloudflare/workers-types@4.20260702.1)(@vitest/runner@2.1.8)(@vitest/snapshot@2.1.8)(vitest@2.1.8(@types/node@22.10.2)(supports-color@8.1.1))
+        version: 0.12.21(@cloudflare/workers-types@4.20260702.1)(@vitest/runner@2.1.8)(@vitest/snapshot@2.1.8)(vitest@2.1.8(@types/node@22.10.2)(supports-color@10.2.2))
       '@cloudflare/workers-types':
         specifier: ^4.20260702.1
         version: 4.20260702.1
@@ -441,7 +441,7 @@ importers:
         version: 2.21.55(typescript@5.6.3)(zod@3.24.1)
       vitest:
         specifier: ^2.1.8
-        version: 2.1.8(@types/node@22.10.2)(supports-color@8.1.1)
+        version: 2.1.8(@types/node@22.10.2)(supports-color@10.2.2)
       wrangler:
         specifier: ^3.95.0
         version: 3.95.0(@cloudflare/workers-types@4.20260702.1)(supports-color@8.1.1)
@@ -461,8 +461,8 @@ importers:
         specifier: ^12.1.0
         version: 12.1.0
       ldenv:
-        specifier: ^0.3.12
-        version: 0.3.12
+        specifier: ^0.10.1
+        version: 0.10.1
       named-logs-context:
         specifier: ^0.1.1
         version: 0.1.1
@@ -2064,6 +2064,31 @@ packages:
   '@koa/cors@3.4.3':
     resolution: {integrity: sha512-WPXQUaAeAMVaLTEFpoq3T2O1C+FstkjJnDQqy95Ck1UdILajsRhu6mhJ8H2f4NFPRBoCNN+qywTJfq/gGki5mw==}
     engines: {node: '>= 8.0.0'}
+
+  '@ldenv/darwin-arm64@0.10.1':
+    resolution: {integrity: sha512-MjJ2CuA2SzNosmbWl/lRDTY93H0MeTLyk5BCeEK6ZhQjHdoCH6l6x81GUQxMWUf352DwC+wvO0RdK5V6t3h4eA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@ldenv/darwin-x64@0.10.1':
+    resolution: {integrity: sha512-vEXKxGDS+WCmxJbl31uIXhM9J4VvVQ7bp3viNVJzZJ4xkOJXrl5y6fkMYsoDoGxmaFx3bwHwFgBuFjOAy2GQaw==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@ldenv/linux-arm64@0.10.1':
+    resolution: {integrity: sha512-1k4wQF8p3DcnEdjtqzIEh3kb1aLt+8mn7SAxEHyQkjyWI3K6Kk6QIPEpjmJmwAj3cEG3HMp439vMdPbKJtsdrg==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@ldenv/linux-x64@0.10.1':
+    resolution: {integrity: sha512-0A/8/+CW2wzARefgMdE5cT2pgOJsE0aMY/74WhZ5Z+Wwm1y2t4xp4a45kf6uGX/QWxLLK60ok4O1/g6wBXZaZQ==}
+    cpu: [x64]
+    os: [linux]
+
+  '@ldenv/windows-x64@0.10.1':
+    resolution: {integrity: sha512-OYYQgOI7EoHjUfN7x/jjXwxtbLveohQiUiwLiUi/aVZbQRPW74UtR/BTm1kG+hKyDoNl7/tgDAQzPD+PrxrFDw==}
+    cpu: [x64]
+    os: [win32]
 
   '@libsql/client@0.18.0':
     resolution: {integrity: sha512-zMCCo58vv7w27j7+cnt/GW+X6/Rih6cHZ86PKi0AxCMOqMfrVgG9OZ5lW2bDMJhSeOjsv2szH2nJF3A9l36UmA==}
@@ -4745,6 +4770,11 @@ packages:
     resolution: {integrity: sha512-j/8tY9j5t+GVMLeioLaxweJiKUayFhlGqNTzf2ZGwL0ZCQijd2RLHK0SLW5Tsko8YyyqCZC2cojIb0/s62qTAg==}
     engines: {node: ^4.8.4 || ^6.10.1 || ^7.10.1 || >= 8.1.4}
 
+  ldenv@0.10.1:
+    resolution: {integrity: sha512-LN5hcUh2PG4/1tb4edkifq0Rh6ghwMQtvq2MYdwYcnIaJOCEcriAKL1qNODliT7AaHFV9modKfSBEU/Vf6oxSw==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   ldenv@0.3.12:
     resolution: {integrity: sha512-wtHLTD8LmDcPbZdzKqBskb1ea7/hs4uaNDIgVORTASX4qvso3mnUPz9jY9XAScIHbdOwsaD98l4cMZw7v1oxCQ==}
     hasBin: true
@@ -7100,14 +7130,14 @@ snapshots:
     optionalDependencies:
       workerd: 1.20260310.1
 
-  '@cloudflare/vitest-pool-workers@0.12.21(@cloudflare/workers-types@4.20260702.1)(@vitest/runner@2.1.8)(@vitest/snapshot@2.1.8)(vitest@2.1.8(@types/node@22.10.2)(supports-color@8.1.1))':
+  '@cloudflare/vitest-pool-workers@0.12.21(@cloudflare/workers-types@4.20260702.1)(@vitest/runner@2.1.8)(@vitest/snapshot@2.1.8)(vitest@2.1.8(@types/node@22.10.2)(supports-color@10.2.2))':
     dependencies:
       '@vitest/runner': 2.1.8
       '@vitest/snapshot': 2.1.8
       cjs-module-lexer: 1.4.1
       esbuild: 0.27.3
       miniflare: 4.20260310.0
-      vitest: 2.1.8(@types/node@22.10.2)(supports-color@8.1.1)
+      vitest: 2.1.8(@types/node@22.10.2)(supports-color@10.2.2)
       wrangler: 4.72.0(@cloudflare/workers-types@4.20260702.1)
     transitivePeerDependencies:
       - '@cloudflare/workers-types'
@@ -7878,6 +7908,21 @@ snapshots:
   '@koa/cors@3.4.3':
     dependencies:
       vary: 1.1.2
+
+  '@ldenv/darwin-arm64@0.10.1':
+    optional: true
+
+  '@ldenv/darwin-x64@0.10.1':
+    optional: true
+
+  '@ldenv/linux-arm64@0.10.1':
+    optional: true
+
+  '@ldenv/linux-x64@0.10.1':
+    optional: true
+
+  '@ldenv/windows-x64@0.10.1':
+    optional: true
 
   '@libsql/client@0.18.0':
     dependencies:
@@ -10870,6 +10915,14 @@ snapshots:
       vary: 1.1.2
     transitivePeerDependencies:
       - supports-color
+
+  ldenv@0.10.1:
+    optionalDependencies:
+      '@ldenv/darwin-arm64': 0.10.1
+      '@ldenv/darwin-x64': 0.10.1
+      '@ldenv/linux-arm64': 0.10.1
+      '@ldenv/linux-x64': 0.10.1
+      '@ldenv/windows-x64': 0.10.1
 
   ldenv@0.3.12:
     dependencies:
