@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import {createClient} from './index.js';
-import {loadEnv} from 'ldenv';
+import {loadCliEnv} from './env.js';
 import {parseEther} from 'viem';
 import {Command} from 'commander';
 import fs from 'node:fs';
 import {String0x} from '@fuzd/common';
-loadEnv();
+loadCliEnv();
 
 // The package.json sits two levels above the built dist/esm/cli.js and one above src/cli.ts (run with tsx).
 // Read it from disk: a JSON import needs `with {type: 'json'}` on Node 22+ and would resolve to dist/package.json.

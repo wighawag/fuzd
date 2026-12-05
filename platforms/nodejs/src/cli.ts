@@ -7,14 +7,12 @@ import {createClient} from '@libsql/client';
 import fs from 'node:fs';
 import path from 'node:path';
 import {Command, InvalidArgumentError} from 'commander';
-import {loadEnv} from 'ldenv';
+import {loadCliEnv} from './env.js';
 
 const __dirname = import.meta.dirname;
 
 // the env (and `.env` files) still configure everything; a flag overrides its variable
-loadEnv({
-	defaultEnvFile: path.join(__dirname, '../.env.default'),
-});
+loadCliEnv();
 
 type Env = Record<string, string | undefined> & {
 	DB: string;
