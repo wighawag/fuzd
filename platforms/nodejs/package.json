@@ -1,6 +1,6 @@
 {
   "name": "fuzd",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "run fuzd-server as a node process: the fuzd CLI",
   "license": "MIT",
   "publishConfig": {
