@@ -104,6 +104,7 @@ function assignChainProtocols(
 			let protocol: 'ethereum' | 'starknet' = 'ethereum';
 			let finality = 12;
 			let worstCaseBlockTime = 15;
+			let blocksOnDemand = false;
 			if (paramsString) {
 				const paramsSplits = paramsString.split('&');
 				for (const split of paramsSplits) {
@@ -119,6 +120,11 @@ function assignChainProtocols(
 							if (!isNaN(intValue)) {
 								worstCaseBlockTime = intValue;
 							}
+						} else if (key === 'blocksOnDemand') {
+							if (value !== 'true' && value !== 'false') {
+								throw new Error(`invalid blocksOnDemand: ${value} (true or false)`);
+							}
+							blocksOnDemand = value === 'true';
 						} else if (key === 'protocol') {
 							if (value === 'starknet' || value === 'ethereum') {
 								protocol = value;
@@ -134,6 +140,7 @@ function assignChainProtocols(
 					expectedFinality: finality,
 					worstCaseBlockTime,
 					contractTimestamp,
+					blocksOnDemand,
 				});
 			} else {
 				chainProtocols[chainId] = new StarknetChainProtocol(nodeURL, {

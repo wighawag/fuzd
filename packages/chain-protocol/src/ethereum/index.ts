@@ -36,6 +36,12 @@ export class EthereumChainProtocol implements ChainProtocol<EthereumTransactionD
 			expectedFinality: number;
 			worstCaseBlockTime: number;
 			contractTimestamp?: String0x;
+			/**
+			 * The chain makes a block only when a transaction waits for one, so its last block may be
+			 * minutes old. The time is then the clock's, and a transaction is estimated as of now, with a
+			 * block override, which the node must accept as the fourth parameter of `eth_estimateGas`.
+			 */
+			blocksOnDemand?: boolean;
 		},
 	) {
 		this.rpc = createCurriedJSONRPC<Methods>(url);
@@ -423,7 +429,7 @@ export class EthereumChainProtocol implements ChainProtocol<EthereumTransactionD
 			logger.error(errorMessage);
 			throw new Error();
 		}
-		return Number(block.timestamp) + this.offset;
+		return this._timeAtLatest(Number(block.timestamp)) + this.offset;
 	}
 	async increaseTime(amount: number): Promise<void> {
 		this.offset += amount;
@@ -443,7 +449,28 @@ export class EthereumChainProtocol implements ChainProtocol<EthereumTransactionD
 		return {success: true};
 	}
 
+	/**
+	 * The chain's time, given that of its latest block: that very time, unless blocks are made only on
+	 * demand. Then it is the clock's, a second behind: what is sent now lands in a block made now, and
+	 * must not land before the time it was sent for if the block producer's clock is a little behind.
+	 */
+	_timeAtLatest(blockTimestamp: number): number {
+		if (!this.config.blocksOnDemand) {
+			return blockTimestamp;
+		}
+		return Math.max(blockTimestamp, Math.floor(Date.now() / 1000) - 1);
+	}
+
 	async _estimateGasNeeded(tx: any): Promise<bigint> {
+		if (this.config.blocksOnDemand) {
+			const time = `0x${(await this.getTimestamp()).toString(16)}`;
+			const gas = await this.rpc.request({
+				method: 'eth_estimateGas',
+				// the types stop at the block: then a state override, and the block override
+				params: [tx, 'latest', {}, {time}] as unknown as [any],
+			});
+			return BigInt(gas);
+		}
 		const gas = await this.rpc.request({
 			method: 'eth_estimateGas',
 			params: [tx],

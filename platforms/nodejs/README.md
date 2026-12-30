@@ -48,6 +48,10 @@ A chain given by its RPC URL alone (`--chain <rpc>`, or `CHAIN_FROM_NODE=<rpc>`)
 - The identity is not stored in the database: a `file:` database reused by a new fuzd process against a reset chain is not detected. Keep one database per chain (a dev tool's per-chain state directory, for example).
 - Two anvil nodes started fresh on the same id within the same second have the same block 0 (it differs only by its start time), so they are one identity to fuzd.
 
+## A chain that makes blocks only on demand
+
+A chain that makes a block only when a transaction waits for one needs `&blocksOnDemand=true` in its suffix, for example `--chain "7529638=https://playnet.etherplay.io#finality=1&worstCaseBlockTime=2&blocksOnDemand=true"`. fuzd otherwise goes by the last block's time, which on a quiet chain may be minutes old, and sends what is due that much late. With it, fuzd goes by this machine's clock, which must be right to within a second (kept by NTP), or what is due may be sent too early and revert. It asks the node to estimate as of now (a block override on `eth_estimateGas`, which Reth accepts). `finality` must be the number of blocks the chain makes by itself after a transaction's, 1 on playnet: with more, the default 12 included, a transaction is not final until somebody sends another, and an execution that depends on one is given up.
+
 ## Several processes on one database
 
 Several `fuzd` processes may share one database (a `file:` or remote libsql url) to process more at once: each run claims the due items it processes, so two processes never handle the same one, and the items of a process that died come back after the lease (`PROCESSING_LEASE_DURATION_MS`, 2 minutes by default). See `docs/adr/0004-claim-due-items-with-a-lease.md`. After upgrading, a remote database needs `/admin/setup` once (it adds the claim columns); `:memory:` and `file:` ones are set up at every start.
