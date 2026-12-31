@@ -1,6 +1,6 @@
 {
   "name": "@fuzd/chain-protocol",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "description": "protocol used by fuzd to interact with a chain",
   "license": "MIT",
   "repository": {

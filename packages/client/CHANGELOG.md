@@ -1,5 +1,14 @@
 # @fuzd/client
 
+## 0.14.1
+
+### Patch Changes
+
+- Updated dependencies [94fe3f3]
+  - @fuzd/chain-protocol@0.12.0
+  - @fuzd/executor@0.12.1
+  - @fuzd/scheduler@0.12.1
+
 ## 0.14.0
 
 ### Minor Changes

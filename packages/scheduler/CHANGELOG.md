@@ -1,5 +1,12 @@
 # @fuzd/scheduler
 
+## 0.12.1
+
+### Patch Changes
+
+- Updated dependencies [94fe3f3]
+  - @fuzd/chain-protocol@0.12.0
+
 ## 0.12.0
 
 ### Minor Changes
